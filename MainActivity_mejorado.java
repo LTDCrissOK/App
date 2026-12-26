@@ -1406,7 +1406,7 @@ public class MainActivity extends Activity {
                 for(ApplicationInfo a:all){boolean system=(a.flags & ApplicationInfo.FLAG_SYSTEM)!=0;boolean updatedSystem=(a.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0;if(!system&&!updatedSystem)apps.add(a);}
                 Collections.sort(apps,new Comparator<ApplicationInfo>(){public int compare(ApplicationInfo a,ApplicationInfo b){return pm.getApplicationLabel(a).toString().compareToIgnoreCase(pm.getApplicationLabel(b).toString());}});
             }catch(Exception e){}
-            runOnUiThread(new Runnable(){public void run(){finishLoading();shell("Apps instaladas");renderInstalledApps(apps,pm);}});
+            runOnUiThread(new Runnable(){public void run(){finishLoading();shell("Apps instaladas");btn("Seleccionar aplicaciones para desinstalar",new Action(){public void run(){uninstallManager();}});renderInstalledApps(apps,pm);}});
         }}).start();
     }
     private void renderInstalledApps(ArrayList<ApplicationInfo> apps,PackageManager pm){
