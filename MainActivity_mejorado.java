@@ -130,6 +130,7 @@ public class MainActivity extends Activity {
     private LinearLayout card(){LinearLayout c=col();c.setPadding(dp(16),dp(15),dp(16),dp(15));c.setBackground(shape(CARD,Color.rgb(29,29,29),22));return c;}
     private String fmt(long n){double v=n;String[] u={"B","KB","MB","GB","TB"};int i=0;while(v>=1024&&i<4){v/=1024;i++;}return String.format(Locale.getDefault(),"%.1f %s",v,u[i]);}
     private void shell(String title){
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         refreshHandler.removeCallbacks(resultsRefreshTask);
         resultsContainer=null;
         root=col();applyBackgroundImage(root);
@@ -913,6 +914,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hp=lp(-1,-2);hp.topMargin=dp(18);screen.addView(heading,hp);
         TextView message=txt(detail==null||detail.length()==0?"Procesando…":detail,12,Color.rgb(145,155,150),false);
         message.setGravity(Gravity.CENTER);LinearLayout.LayoutParams mp=lp(-1,-2);mp.topMargin=dp(8);screen.addView(message,mp);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(screen);getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
     }
     private void finishLoading(){loadingActive=false;}
@@ -1359,7 +1361,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Detalles del archivo").setMessage(details).setPositiveButton("Cerrar",null).show();
     }
     private void confirmDeleteOne(final File f){new AlertDialog.Builder(this).setTitle("Eliminar archivo").setMessage("¿Querés eliminar "+f.getName()+"?\n"+fmt(f.length())).setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){boolean ok=f.delete();Toast.makeText(MainActivity.this,ok?"Archivo eliminado":"Android no permitió eliminarlo",Toast.LENGTH_SHORT).show();if(ok){currentFiles.remove(f);selectedFiles.remove(f);renderResultRows();}}}).show();}
-    private void confirmDelete(final ArrayList<File> files){new AlertDialog.Builder(this).setTitle("Confirmar limpieza").setMessage("Se intentará eliminar "+files.size()+" archivos seleccionados. Esta acción no se puede deshacer.").setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){if(loadingActive)return;showLoadingScreen("Limpiar archivos","");new Thread(new Runnable(){public void run(){int deleted=0;long bytes=0;for(int i=0;i<files.size();i++){File f=files.get(i);long len=f.length();if(f.delete()){deleted++;bytes+=len;}}final int count=deleted;final long totalBytes=bytes;runOnUiThread(new Runnable(){public void run(){finishLoading();for(int i=currentFiles.size()-1;i>=0;i--)if(!currentFiles.get(i).exists()){selectedFiles.remove(currentFiles.get(i));currentFiles.remove(i);}selectedFiles.clear();renderResultRows();Toast.makeText(MainActivity.this,"Eliminados: "+count+" • Liberados: "+fmt(totalBytes),Toast.LENGTH_LONG).show();}});}}).start();}}).show();}
+    private void confirmDelete(final ArrayList<File> files){new AlertDialog.Builder(this).setTitle("Confirmar limpieza").setMessage("Se intentará eliminar "+files.size()+" archivos seleccionados. Esta acción no se puede deshacer.").setNegativeButton("Cancelar",null).setPositiveButton("Eliminar",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){if(loadingActive)return;showLoadingScreen("Limpiar archivos","");new Thread(new Runnable(){public void run(){int deleted=0;long bytes=0;for(int i=0;i<files.size();i++){File f=files.get(i);long len=f.length();if(f.delete()){deleted++;bytes+=len;}}final int count=deleted;final long totalBytes=bytes;runOnUiThread(new Runnable(){public void run(){finishLoading();for(int i=currentFiles.size()-1;i>=0;i--)if(!currentFiles.get(i).exists()){selectedFiles.remove(currentFiles.get(i));currentFiles.remove(i);}selectedFiles.clear();shell("Resultados");showResults(resultsTitle,currentFiles);Toast.makeText(MainActivity.this,"Eliminados: "+count+" • Liberados: "+fmt(totalBytes),Toast.LENGTH_LONG).show();}});}}).start();}}).show();}
     private void installedApps(){
         if(loadingActive)return;
         showLoadingScreen("Apps instaladas","");
