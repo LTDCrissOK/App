@@ -42,6 +42,12 @@ public class MainActivity extends Activity {
     private LinearLayout root, body;
     private ArrayList<File> currentFiles=new ArrayList<File>();
     private final HashSet<File> selectedFiles=new HashSet<File>();
+    private final LinkedHashSet<String> selectedApps=new LinkedHashSet<String>();
+    private final ArrayList<String> uninstallQueue=new ArrayList<String>();
+    private int uninstallQueueIndex=0;
+    private LinearLayout appSelectionContainer;
+    private String appSelectionMode="";
+    private static final int REQ_UNINSTALL_APP=912;
     private final Handler refreshHandler=new Handler(Looper.getMainLooper());
     private LinearLayout resultsContainer;
     private String resultsTitle="Archivos";
@@ -615,15 +621,10 @@ public class MainActivity extends Activity {
     // Centro de optimización simplificado: solo dos funciones principales.
     private void optimization(){
         shell("Optimización");
-        add(body,txt("Elegí qué querés revisar. Cada herramienta funciona por separado.",13,MUTED,false),10);
+        add(body,txt("Herramientas de mantenimiento",13,MUTED,false),8);
         btn("Eliminar caché de aplicaciones",new Action(){public void run(){cacheManager();}});
-        btn("Archivos basura",new Action(){public void run(){scanJunk();}});
-        btn("Instaladores APK",new Action(){public void run(){scanApk();}});
-        btn("Archivos grandes",new Action(){public void run(){scanLarge();}});
-        btn("Archivos duplicados",new Action(){public void run(){scanDuplicates();}});
-        btn("Forzar detención",new Action(){public void run(){backgroundManager();}});
         btn("Optimización de batería",new Action(){public void run(){batteryManager();}});
-        add(body,txt("No se borran datos de aplicaciones ni archivos personales sin tu confirmación.",11,MUTED,false),12);
+        btn("Aplicaciones en segundo plano",new Action(){public void run(){backgroundManager();}});
     }
 
     private class FanLoadingView extends View {
@@ -688,56 +689,88 @@ public class MainActivity extends Activity {
         return list;
     }
 
-    private void cacheManager(){
-        shell("Caché de aplicaciones");
-        add(body,txt("Elegí una aplicación para abrir su ficha oficial. Entrá en Almacenamiento y tocá únicamente Borrar caché. No uses Borrar datos.",13,MUTED,false),8);
-        add(body,txt("Android no permite que una aplicación común borre en silencio la caché privada de otra aplicación. La confirmación se realiza desde los ajustes del sistema.",11,MUTED,false),8);
-        showManageableApps("Caché de aplicaciones");
-    }
+    private void cacheManager(){showAppSelection("cache");}
+    private void uninstallManager(){showAppSelection("uninstall");}
 
-    private void backgroundManager(){
-        shell("Aplicaciones en segundo plano");
-        add(body,txt("Android limita la consulta y detención de procesos de otras apps. Seleccioná una aplicación para abrir sus controles oficiales; desde su ficha podés usar Forzar detención cuando el sistema lo permita.",13,MUTED,false),8);
-        showManageableApps("Aplicaciones en segundo plano");
+    private boolean hasUsageAccess(){
+        try{android.app.AppOpsManager ops=(android.app.AppOpsManager)getSystemService(APP_OPS_SERVICE);
+            return ops.checkOpNoThrow("android:get_usage_stats",android.os.Process.myUid(),getPackageName())==android.app.AppOpsManager.MODE_ALLOWED;
+        }catch(Exception e){return false;}
     }
-
-    private void showManageableApps(final String screenTitle){
-        if(loadingActive)return;
-        showLoadingScreen(screenTitle,"");
+    private android.app.usage.StorageStats readStorageStats(String pkg){
+        if(Build.VERSION.SDK_INT<26||!hasUsageAccess())return null;
+        try{android.app.usage.StorageStatsManager sm=(android.app.usage.StorageStatsManager)getSystemService(STORAGE_STATS_SERVICE);
+            return sm.queryStatsForPackage(sm.getUuidForPath(Environment.getDataDirectory()),pkg,android.os.Process.myUserHandle());
+        }catch(Exception e){return null;}
+    }
+    private void showAppSelection(final String mode){
+        if(loadingActive)return;appSelectionMode=mode;selectedApps.clear();
+        final String title="cache".equals(mode)?"Limpiar caché":"Desinstalar aplicaciones";
+        showLoadingScreen(title,"Consultando aplicaciones y almacenamiento…");
         new Thread(new Runnable(){public void run(){
             final ArrayList<ApplicationInfo> apps=userApplications();
+            final HashMap<String,Long> sizes=new HashMap<String,Long>();
+            for(ApplicationInfo app:apps){android.app.usage.StorageStats st=readStorageStats(app.packageName);
+                long n=st==null?-1L:("cache".equals(mode)?st.getCacheBytes():st.getAppBytes()+st.getDataBytes()+st.getCacheBytes());
+                sizes.put(app.packageName,n);
+            }
             runOnUiThread(new Runnable(){public void run(){
-                finishLoading();shell(screenTitle);
-                if(apps.size()==0){add(body,txt("No se encontraron aplicaciones.",13,MUTED,false),10);return;}
-                add(body,txt("Aplicaciones disponibles: "+apps.size(),13,GREEN,true),8);
-                renderManageableApps(apps);
+                finishLoading();shell(title);
+                if(!hasUsageAccess()){
+                    add(body,txt("Para consultar los tamaños reales, habilitá el acceso de uso de Android. No se borrarán datos personales.",13,MUTED,false),8);
+                    btn("Conceder acceso de uso",new Action(){public void run(){try{startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}});
+                    btn("Volver a intentar",new Action(){public void run(){showAppSelection(mode);}});return;
+                }
+                appSelectionContainer=col();add(body,appSelectionContainer,8);renderAppSelection(apps,sizes,mode);
             }});
         }}).start();
     }
-
-    private void renderManageableApps(ArrayList<ApplicationInfo> apps){
-        final PackageManager pm=getPackageManager();
-        for(int i=0;i<apps.size();i++){
-            final ApplicationInfo app=apps.get(i);
-            LinearLayout r=row();r.setPadding(dp(10),dp(10),dp(10),dp(10));r.setBackground(shape(CARD,lightStroke(),16));
-            ImageView icon=new ImageView(this);try{icon.setImageDrawable(pm.getApplicationIcon(app));}catch(Exception e){}
-            r.addView(icon,lp(40,40));
-            LinearLayout info=col();info.setPadding(dp(10),0,0,0);
-            info.addView(txt(pm.getApplicationLabel(app).toString(),13,textColor(),true));
-            info.addView(txt(app.packageName,10,MUTED,false));
-            r.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-            TextView arrow=txt("›",23,GREEN,true);r.addView(arrow,lp(24,40));
-            click(r,new Action(){public void run(){openAppSystemDetails(app.packageName);}});
-            add(body,r,6);
+    private void renderAppSelection(final ArrayList<ApplicationInfo> apps,final HashMap<String,Long> sizes,final String mode){
+        appSelectionContainer.removeAllViews();final PackageManager pm=getPackageManager();
+        LinearLayout controls=row();TextView all=txt("Seleccionar todo",13,GREEN,true),none=txt("Deseleccionar",13,MUTED,true);
+        controls.addView(all,new LinearLayout.LayoutParams(0,dp(44),1));controls.addView(none,new LinearLayout.LayoutParams(0,dp(44),1));add(appSelectionContainer,controls,0);
+        final TextView summary=txt("",13,textColor(),true);add(appSelectionContainer,summary,4);
+        final Runnable update=new Runnable(){public void run(){long total=0;int unknown=0;for(String p:selectedApps){Long n=sizes.get(p);if(n==null||n<0)unknown++;else total+=n;}
+            summary.setText("Seleccionadas: "+selectedApps.size()+" • "+fmt(total)+(unknown>0?" • "+unknown+" tamaños no disponibles":"")+(mode.equals("cache")?" de caché":" ocupados"));}};
+        click(all,new Action(){public void run(){selectedApps.clear();for(ApplicationInfo a:apps)selectedApps.add(a.packageName);renderAppSelection(apps,sizes,mode);}});
+        click(none,new Action(){public void run(){selectedApps.clear();renderAppSelection(apps,sizes,mode);}});
+        update.run();
+        if(mode.equals("uninstall")){
+            btnIn(appSelectionContainer,"DESINSTALAR SELECCIONADAS",new Action(){public void run(){
+                if(selectedApps.isEmpty()){Toast.makeText(MainActivity.this,"Seleccioná aplicaciones.",Toast.LENGTH_SHORT).show();return;}
+                new AlertDialog.Builder(MainActivity.this).setTitle("Confirmar desinstalación").setMessage("Se solicitará la desinstalación de "+selectedApps.size()+" aplicaciones. Android pedirá confirmación individual para cada una.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){uninstallQueue.clear();uninstallQueue.addAll(selectedApps);uninstallQueueIndex=0;launchNextUninstall();}}).show();
+            }});
+        }else{
+            btnIn(appSelectionContainer,"ADMINISTRAR CACHÉ SELECCIONADA",new Action(){public void run(){
+                if(selectedApps.isEmpty()){Toast.makeText(MainActivity.this,"Seleccioná aplicaciones.",Toast.LENGTH_SHORT).show();return;}
+                final String pkg=selectedApps.iterator().next();
+                new AlertDialog.Builder(MainActivity.this).setTitle("Límite de Android").setMessage("Android permite consultar el tamaño de caché, pero no ofrece una API pública para que una app común borre selectivamente la caché privada de otra. Se abrirá el almacenamiento de la primera seleccionada para que elijas Borrar caché, nunca Borrar datos.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Abrir almacenamiento",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){openAppStorageSettings(pkg);}}).show();
+            }});
+        }
+        for(final ApplicationInfo app:apps){
+            LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(9),dp(9),dp(9),dp(9));item.setBackground(shape(CARD,lightStroke(),16));
+            CheckBox cb=new CheckBox(this);cb.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));cb.setChecked(selectedApps.contains(app.packageName));item.addView(cb,lp(42,50));
+            ImageView icon=new ImageView(this);try{icon.setImageDrawable(pm.getApplicationIcon(app));}catch(Exception ignored){}icon.setScaleType(ImageView.ScaleType.FIT_CENTER);item.addView(icon,lp(42,42));
+            LinearLayout info=col();info.setPadding(dp(10),0,0,0);info.addView(txt(pm.getApplicationLabel(app).toString(),14,textColor(),true));info.addView(txt(app.packageName,10,MUTED,false));
+            Long n=sizes.get(app.packageName);info.addView(txt(n==null||n<0?"Tamaño no disponible":fmt(n)+(mode.equals("cache")?" de caché":" ocupados"),12,GREEN,true));
+            item.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){if(checked)selectedApps.add(app.packageName);else selectedApps.remove(app.packageName);update.run();}});
+            click(item,new Action(){public void run(){cb.setChecked(!cb.isChecked());}});add(appSelectionContainer,item,6);
         }
     }
-
-    private void openAppSystemDetails(String packageName){
-        try{
-            Intent i=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+packageName));
-            startActivity(i);
-        }catch(Exception e){Toast.makeText(this,"No se pudieron abrir los ajustes de la aplicación",Toast.LENGTH_SHORT).show();}
+    private void openAppStorageSettings(String pkg){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+pkg)));}catch(Exception e){Toast.makeText(this,"No se pudo abrir almacenamiento.",Toast.LENGTH_SHORT).show();}}
+    private void launchNextUninstall(){
+        while(uninstallQueueIndex<uninstallQueue.size()){
+            String pkg=uninstallQueue.get(uninstallQueueIndex++);
+            try{getPackageManager().getApplicationInfo(pkg,0);Intent i=new Intent(Intent.ACTION_UNINSTALL_PACKAGE,Uri.parse("package:"+pkg));i.putExtra(Intent.EXTRA_RETURN_RESULT,true);startActivityForResult(i,REQ_UNINSTALL_APP);return;}
+            catch(PackageManager.NameNotFoundException gone){selectedApps.remove(pkg);}
+            catch(Exception e){Toast.makeText(this,"No se pudo solicitar la desinstalación: "+pkg,Toast.LENGTH_LONG).show();return;}
+        }
+        selectedApps.clear();uninstallQueue.clear();uninstallQueueIndex=0;Toast.makeText(this,"Finalizaron las solicitudes de desinstalación.",Toast.LENGTH_LONG).show();showAppSelection("uninstall");
     }
+    private void backgroundManager(){inactiveApps();}
 
     private void inactiveApps(){
         if(Build.VERSION.SDK_INT<21){
@@ -1464,6 +1497,7 @@ public class MainActivity extends Activity {
 
     protected void onActivityResult(int req,int res,Intent data){
         super.onActivityResult(req,res,data);
+        if(req==REQ_UNINSTALL_APP){launchNextUninstall();return;}
         if(res==RESULT_OK&&data!=null&&data.getData()!=null){
             if(req==77)installApkUri(data.getData(),"APK seleccionado");
             else if(req==REQ_PICK_APK_FOLDER)scanChosenFolder(data.getData());
